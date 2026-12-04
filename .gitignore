@@ -1,0 +1,9 @@
+src/onerecord_conformance/requirements/catalog.json
+raw.json
+spec/
+.venv/
+__pycache__/
+*.egg-info/
+report/
+build/
+.pytest_cache/

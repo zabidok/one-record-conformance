@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "one-record-conformance"
+version = "0.1.0"
+description = "Conformance test suite for the IATA ONE Record API, every check tied to a quoted requirement of the specification"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "httpx>=0.27",
+    "pytest>=8",
+    "pyyaml>=6",
+    "pyshacl>=0.40",
+    "rdflib>=7",
+]
+
+[project.scripts]
+one-record-conformance = "onerecord_conformance.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+onerecord_conformance = ["requirements/*/*.yaml", "fixtures/*.json", "fixtures/*.jsonld", "shapes/*/*.ttl", "shapes/*/*.jsonld", "suite/pytest.ini"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests"]

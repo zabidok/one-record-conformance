@@ -1,0 +1,37 @@
+# Describes the ONE Record node under test.
+# ${NAME} is replaced with the environment variable NAME, so secrets stay out of the file.
+
+# Where the node serves its API: GET <base_url>/ must return the ServerInformation.
+base_url: https://one-record.example.com
+
+# The API version to request and to expect in Content-Type (default 2.3.0).
+api_version: 2.3.0
+
+# How the suite authenticates: as the data holder, who may publish logistics objects
+# and decide action requests. Tests publish what they need first.
+auth:
+  # One of: none, bearer, client_credentials.
+  type: client_credentials
+  token_url: https://auth.example.com/realms/one-record/protocol/openid-connect/token
+  client_id: conformance
+  client_secret: ${ONE_RECORD_CLIENT_SECRET}
+  scope: ""
+
+  # type: bearer
+  # token: ${ONE_RECORD_TOKEN}
+
+# Optional: a second organization that has not been granted access to what the
+# suite publishes. Without it the tests of the 403 requirements are skipped.
+other_auth:
+  type: bearer
+  token: ${ONE_RECORD_OTHER_TOKEN}
+
+# Optional: the Organization URI other_auth acts for. The holder delegates access to
+# it for the tests that need a change request still pending.
+other_organization: https://partner.example.com/logistics-objects/0f3c2b1a-9e8d-4c7b-a6f5-e4d3c2b1a0f9
+
+# Seconds per HTTP request (default 30).
+timeout: 30
+
+# Verify the node's TLS certificate (default true).
+verify_tls: true
