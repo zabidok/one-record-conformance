@@ -136,7 +136,7 @@ pip install git+https://github.com/zabidok/one-record-conformance
 one-record-conformance --version
 ```
 
-A specific release: `pip install git+https://github.com/zabidok/one-record-conformance@v0.1.0`.
+A specific release: `pip install git+https://github.com/zabidok/one-record-conformance@v0.2.0`.
 From a clone, for working on the suite: `pip install -e .`.
 
 ## Configuring the node under test
@@ -225,7 +225,7 @@ the job has already started:
 - uses: actions/setup-python@v5
   with:
     python-version: "3.12"
-- run: pip install git+https://github.com/zabidok/one-record-conformance@v0.1.0
+- run: pip install git+https://github.com/zabidok/one-record-conformance@v0.2.0
 - run: one-record-conformance run node.yaml --profile core
   env:
     ONE_RECORD_TOKEN: ${{ secrets.ONE_RECORD_TOKEN }}

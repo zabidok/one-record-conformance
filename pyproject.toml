@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "one-record-conformance"
-version = "0.1.0"
+version = "0.2.0"
 description = "Conformance test suite for the IATA ONE Record API, every check tied to a quoted requirement of the specification"
 readme = "README.md"
 requires-python = ">=3.10"
