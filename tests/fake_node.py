@@ -21,8 +21,9 @@ LAST_MODIFIED = formatdate(0, usegmt=True)
 
 
 class FakeNode:
-    def __init__(self, defects: frozenset[str] = frozenset()):
+    def __init__(self, defects: frozenset[str] = frozenset(), token_organization: str | None = None):
         self.defects = defects
+        self.token_organization = token_organization
         self.objects: dict[str, dict] = {}
         self.action_requests: set[str] = set()
         self.server = ThreadingHTTPServer(('127.0.0.1', 0), _handler(self))
@@ -32,6 +33,10 @@ class FakeNode:
     def base_url(self) -> str:
         host, port = self.server.server_address[:2]
         return f'http://{host}:{port}'
+
+    @property
+    def data_holder(self) -> str:
+        return f'{self.base_url}/logistics-objects/data-holder'
 
     def __enter__(self) -> FakeNode:
         self.thread.start()
@@ -66,6 +71,8 @@ def _handler(node: FakeNode):
                 return self._token(body)
             if not self._authenticated():
                 return self._error(401, 'unauthorized')
+            if self.path == '/subscriptions':
+                return self._subscription(json.loads(body or b'{}'))
             if self.path != '/logistics-objects':
                 return self._error(404, 'not found')
             object_id = str(uuid.uuid4())
@@ -90,6 +97,19 @@ def _handler(node: FakeNode):
             node.action_requests.add(request_id)
             self.send_response(201)
             self.send_header('Location', f'{node.base_url}/action-requests/{request_id}')
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+
+        def _subscription(self, body: dict):
+            # The token may subscribe only for the organization it was issued for.
+            subscriber = (body.get('api:hasSubscriber') or {}).get('@id')
+            if subscriber != (node.token_organization or node.data_holder):
+                return self._error(403, 'forbidden')
+            request_id = str(uuid.uuid4())
+            node.action_requests.add(request_id)
+            self.send_response(201)
+            self.send_header('Location', f'{node.base_url}/action-requests/{request_id}')
+            self.send_header('Type', 'https://onerecord.iata.org/ns/api#SubscriptionRequest')
             self.send_header('Content-Length', '0')
             self.end_headers()
 
@@ -134,6 +154,7 @@ def _handler(node: FakeNode):
                 '@type': 'api:ServerInformation',
                 'api:hasSupportedApiVersion': [VERSION],
                 'api:hasSupportedLanguage': ['en-US'],
+                'api:hasDataHolder': {'@id': node.data_holder},
             }
             headers = {'Last-Modified': LAST_MODIFIED}
             if 'content-language' not in node.defects:

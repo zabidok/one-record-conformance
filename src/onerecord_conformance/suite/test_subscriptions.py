@@ -17,6 +17,13 @@ def data_holder(server_information) -> str:
     return holders[0]
 
 
+@pytest.fixture(scope='session')
+def subscriber(node_config, data_holder) -> str:
+    # A client may subscribe only for the organization its token was issued for; without `organization` in the
+    # configuration that is assumed to be the node's own data holder.
+    return node_config.organization or data_holder
+
+
 def subscription(subscriber: str, topic: str, topic_type: str = 'LOGISTICS_OBJECT_IDENTIFIER') -> dict:
     return {
         '@context': {'api': str(API)},
@@ -33,40 +40,40 @@ def subscription(subscriber: str, topic: str, topic_type: str = 'LOGISTICS_OBJEC
 
 
 @requirement('SUB-CREATE-004', 'SUB-GET-001')
-def test_subscription_to_an_existing_object_is_created(node, data_holder, logistics_object):
-    expect_status(node.post('/subscriptions', json_body=subscription(data_holder, logistics_object)), 201)
+def test_subscription_to_an_existing_object_is_created(node, subscriber, logistics_object):
+    expect_status(node.post('/subscriptions', json_body=subscription(subscriber, logistics_object)), 201)
 
 
 @requirement('SUB-CREATE-004')
-def test_subscription_to_a_type_is_created(node, data_holder):
-    body = subscription(data_holder, str(CARGO.Piece), topic_type='LOGISTICS_OBJECT_TYPE')
+def test_subscription_to_a_type_is_created(node, subscriber):
+    body = subscription(subscriber, str(CARGO.Piece), topic_type='LOGISTICS_OBJECT_TYPE')
     expect_status(node.post('/subscriptions', json_body=body), 201)
 
 
 @requirement('SUB-CREATE-002', 'SUB-GET-004', 'AR-GET-015')
-def test_subscription_request_is_readable_by_the_subscriber(node, data_holder, logistics_object):
-    response = node.post('/subscriptions', json_body=subscription(data_holder, logistics_object))
+def test_subscription_request_is_readable_by_the_subscriber(node, subscriber, logistics_object):
+    response = node.post('/subscriptions', json_body=subscription(subscriber, logistics_object))
     expect_status(response, 201)
     expect_status(node.get(expect_header(response, 'Location')), 200)
 
 
 @requirement('SUB-CREATE-003')
-def test_subscription_request_type_is_returned(node, data_holder, logistics_object):
-    response = node.post('/subscriptions', json_body=subscription(data_holder, logistics_object))
+def test_subscription_request_type_is_returned(node, subscriber, logistics_object):
+    response = node.post('/subscriptions', json_body=subscription(subscriber, logistics_object))
     expect_status(response, 201)
     expected = str(API.SubscriptionRequest)
     assert expect_header(response, 'Type') == expected, f'{response!r}: Type is {response.headers.get("Type")!r}, expected {expected}'
 
 
 @requirement('SUB-CREATE-005')
-def test_subscription_with_an_unknown_topic_type_is_invalid(node, data_holder, logistics_object):
-    body = subscription(data_holder, logistics_object, topic_type='CONFORMANCE_UNKNOWN_TOPIC_TYPE')
+def test_subscription_with_an_unknown_topic_type_is_invalid(node, subscriber, logistics_object):
+    body = subscription(subscriber, logistics_object, topic_type='CONFORMANCE_UNKNOWN_TOPIC_TYPE')
     expect_status(node.post('/subscriptions', json_body=body), 400)
 
 
 @requirement('SUB-CREATE-006')
-def test_subscription_without_authentication_is_rejected(node, data_holder, logistics_object):
-    response = node.post('/subscriptions', json_body=subscription(data_holder, logistics_object), authenticated=False)
+def test_subscription_without_authentication_is_rejected(node, subscriber, logistics_object):
+    response = node.post('/subscriptions', json_body=subscription(subscriber, logistics_object), authenticated=False)
     expect_status(response, 401)
 
 
