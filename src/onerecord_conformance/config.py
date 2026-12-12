@@ -28,6 +28,7 @@ class AuthConfig:
 class NodeConfig:
     base_url: str
     auth: AuthConfig
+    organization: str | None = None
     other_auth: AuthConfig | None = None
     other_organization: str | None = None
     api_version: str = '2.3.0'
@@ -55,6 +56,7 @@ def parse_config(raw: dict) -> NodeConfig:
     return NodeConfig(
         base_url=str(base_url).rstrip('/'),
         auth=_auth(raw.get('auth') or {'type': 'none'}),
+        organization=str(raw['organization']) if raw.get('organization') else None,
         other_auth=_auth(raw['other_auth']) if raw.get('other_auth') else None,
         other_organization=str(raw['other_organization']) if raw.get('other_organization') else None,
         api_version=str(raw.get('api_version', '2.3.0')),

@@ -158,6 +158,7 @@ to start if it is not set, so secrets stay out of the file.
 |---|---|---|
 | `base_url` | yes | where the node serves its API: `GET <base_url>/` must return the `ServerInformation` |
 | `auth` | no, `none` by default | how the suite authenticates as the data holder (below) |
+| `organization` | no, the node's `api:hasDataHolder` | the Organization URI the `auth` token was issued for; the subscription tests subscribe for it. Set it when the token belongs to a partner of the node rather than to its data holder: a node lets a client subscribe only for its own organization |
 | `other_auth` | no | credentials of a second organization that has **not** been granted access to what the suite publishes; the tests of the `403` requirements use it and are skipped without it |
 | `other_organization` | no | the Organization URI that `other_auth` acts for; the holder delegates read and change access to it for each test that needs a change request still pending (a holder's own requests may be accepted at once); those tests are skipped without it |
 | `api_version` | no, `2.3.0` | the version to request in `Accept` and to expect in `Content-Type` |

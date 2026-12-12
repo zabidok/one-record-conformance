@@ -85,3 +85,22 @@ def test_client_credentials_obtain_the_token(tmp_path):
         code, report, output = run_suite(tmp_path, node, auth=auth)
     assert code == 0, output
     assert CLIENT_SECRET not in json.dumps(report)
+
+
+# The four subscription tests a node answers when the token may subscribe for its own organization only.
+SUBSCRIPTION_SCOPE = ('-k', 'test_subscription_to_an_existing_object_is_created or test_subscription_to_a_type_is_created or test_subscription_request_is_readable_by_the_subscriber or test_subscription_request_type_is_returned')
+PARTNER = 'https://partner.example/organizations/conformance'
+
+
+def test_subscriptions_are_made_for_the_configured_organization(tmp_path):
+    with FakeNode(token_organization=PARTNER) as node:
+        code, report, output = run_suite(tmp_path, node, auth=BEARER + f'organization: {PARTNER}\n', scope=SUBSCRIPTION_SCOPE)
+    assert code == 0, output
+    assert {statuses(report)[i] for i in ('SUB-CREATE-002', 'SUB-CREATE-003', 'SUB-CREATE-004', 'SUB-GET-001')} == {'passed'}, output
+
+
+def test_without_an_organization_subscriptions_are_made_for_the_data_holder(tmp_path):
+    with FakeNode(token_organization=PARTNER) as node:
+        code, report, output = run_suite(tmp_path, node, scope=SUBSCRIPTION_SCOPE)
+    assert code == 1, output
+    assert statuses(report)['SUB-CREATE-004'] == 'failed', output

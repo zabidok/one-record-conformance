@@ -20,6 +20,10 @@ auth:
   # type: bearer
   # token: ${ONE_RECORD_TOKEN}
 
+# Optional: the Organization URI the auth token was issued for, when it is not the
+# node's data holder. The subscription tests subscribe for it.
+# organization: https://forwarder.example.com/logistics-objects/7b1e4c2d-3a5f-4e6b-9c8d-1f2a3b4c5d6e
+
 # Optional: a second organization that has not been granted access to what the
 # suite publishes. Without it the tests of the 403 requirements are skipped.
 other_auth:
