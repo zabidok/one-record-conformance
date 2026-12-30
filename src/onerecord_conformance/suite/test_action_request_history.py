@@ -7,7 +7,6 @@ from onerecord_conformance.flows import (
     ACCEPTED,
     FAILED,
     PENDING,
-    REJECTED,
     change,
     decide,
     grant,
@@ -15,7 +14,6 @@ from onerecord_conformance.flows import (
     latest_revision,
     operation,
     request_status,
-    set_goods_description,
     wait_for_status,
 )
 from onerecord_conformance.jsonld import API, CARGO
@@ -47,7 +45,7 @@ def revoked_delegation(node, other_node, node_config, logistics_object):
     before = status_details(node, request)[3]
     expect_status(node.delete(request), 204)
     after = status_details(node, request)[3]
-    if not after:
+    if not before and not after:
         pytest.skip('the node exposes no hasRequestStatusHistory, which it may')
     return request, before, after
 
