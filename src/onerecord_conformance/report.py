@@ -29,7 +29,7 @@ class RequirementResults:
     def status(self, requirement_id: str) -> str:
         tests = self._tests.get(requirement_id, [])
         if not tests:
-            return 'not_tested'
+            return 'skipped' if self.catalog[requirement_id].unverifiable else 'not_tested'
         outcomes = {t['outcome'] for t in tests}
         if outcomes & set(FAILING):
             return 'failed'
@@ -99,6 +99,7 @@ def write_report(results: RequirementResults, shapes: ShapeResults, directory: P
                 'status': results.status(r.id),
                 'quote': r.quote,
                 'item': r.item,
+                'reason': r.unverifiable,
                 'url': r.url,
                 'tests': results.tests(r.id),
             }
@@ -190,6 +191,8 @@ def _requirement_html(r: dict) -> str:
         f'<h3><a href="{e(r["url"])}">{e(r["id"])}</a> <span class="level">{e(r["level"])}</span>{item}</h3>',
         f'<blockquote>{e(r["quote"])}</blockquote>',
     ]
+    if r['reason']:
+        parts.append(f'<p>Cannot be checked from outside: {e(r["reason"])}</p>')
     for test in r['tests']:
         parts.append(_test_html(test))
     parts.append('</section>')

@@ -9,6 +9,7 @@ from .catalog import Catalog, load_catalog
 from .client import ExchangeLog, NodeClient, Response
 from .config import NodeConfig, load_config
 from .flows import fixture, grant, publish
+from .receiver import NotificationReceiver
 from .report import RequirementResults, ShapeResults, write_report
 from .shacl import SHAPE_FILES
 
@@ -81,6 +82,10 @@ def pytest_collection_modifyitems(session, config, items):
         untestable = [r.id for r in requirements if r.status == 'normal' and not r.testable]
         if untestable:
             problems.append(f'{item.nodeid}: requirement(s) not testable against a server: {", ".join(untestable)}')
+            continue
+        unverifiable = [r.id for r in requirements if r.unverifiable]
+        if unverifiable:
+            problems.append(f'{item.nodeid}: requirement(s) listed as unverifiable: {", ".join(unverifiable)}')
             continue
         if not any(r.level in allowed_levels for r in requirements):
             deselected.append(item)
@@ -203,6 +208,28 @@ def requester(node, other_node, node_config, logistics_object):
         pytest.skip('needs other_organization in the node configuration: the organization other_auth acts for')
     grant(node, logistics_object, node_config.other_organization, ['GET_LOGISTICS_OBJECT', 'PATCH_LOGISTICS_OBJECT'])
     return other_node
+
+
+@pytest.fixture(scope='session')
+def third_node(node_config, conformance_state):
+    """A client of a third organization with no access to what the suite publishes."""
+    if node_config.third_auth is None or node_config.third_organization is None:
+        pytest.skip('needs third_auth and third_organization in the node configuration: a third organization')
+    tokens = TokenProvider(node_config.third_auth, timeout=node_config.timeout, verify=node_config.verify_tls)
+    client = NodeClient(node_config, tokens, conformance_state.log)
+    yield client
+    client.close()
+
+
+@pytest.fixture(scope='session')
+def receiver(node_config):
+    """The notification endpoint of the second organization, served by the suite."""
+    if node_config.receiver is None or node_config.other_organization is None:
+        pytest.skip('needs receiver, other_auth and other_organization in the node configuration: '
+                    'the suite receives notifications as the second organization')
+    server = NotificationReceiver(node_config.receiver.host, node_config.receiver.port)
+    yield server
+    server.close()
 
 
 @pytest.fixture(autouse=True)

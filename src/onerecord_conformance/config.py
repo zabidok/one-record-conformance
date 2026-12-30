@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
@@ -25,12 +25,24 @@ class AuthConfig:
 
 
 @dataclass(frozen=True)
+class ReceiverConfig:
+    host: str
+    port: int
+    outage: float = 10.0
+    timeout: float = 60.0
+
+
+@dataclass(frozen=True)
 class NodeConfig:
     base_url: str
     auth: AuthConfig
     organization: str | None = None
     other_auth: AuthConfig | None = None
     other_organization: str | None = None
+    third_auth: AuthConfig | None = None
+    third_organization: str | None = None
+    receiver: ReceiverConfig | None = None
+    tokens: dict = field(default_factory=dict)
     api_version: str = '2.3.0'
     timeout: float = 30.0
     verify_tls: bool = True
@@ -59,9 +71,35 @@ def parse_config(raw: dict) -> NodeConfig:
         organization=str(raw['organization']) if raw.get('organization') else None,
         other_auth=_auth(raw['other_auth']) if raw.get('other_auth') else None,
         other_organization=str(raw['other_organization']) if raw.get('other_organization') else None,
+        third_auth=_auth(raw['third_auth']) if raw.get('third_auth') else None,
+        third_organization=str(raw['third_organization']) if raw.get('third_organization') else None,
+        receiver=_receiver(raw['receiver']) if raw.get('receiver') else None,
+        tokens=_tokens(raw.get('tokens') or {}),
         api_version=str(raw.get('api_version', '2.3.0')),
         timeout=float(raw.get('timeout', 30)),
         verify_tls=bool(raw.get('verify_tls', True)),
+    )
+
+
+TOKEN_NAMES = ('valid', 'expired', 'without_expiry', 'without_issuer', 'without_agent')
+
+
+def _tokens(raw: dict) -> dict:
+    unknown = [name for name in raw if name not in TOKEN_NAMES]
+    if unknown:
+        raise ConfigError(f'tokens: unknown key(s) {", ".join(unknown)}; the keys are {", ".join(TOKEN_NAMES)}')
+    return {name: str(value) for name, value in raw.items() if value}
+
+
+def _receiver(raw: dict) -> ReceiverConfig:
+    host, _, port = str(raw.get('listen', '')).rpartition(':')
+    if not host or not port.isdigit():
+        raise ConfigError('receiver.listen must be host:port, for example 127.0.0.1:8999')
+    return ReceiverConfig(
+        host=host.strip('[]'),
+        port=int(port),
+        outage=float(raw.get('outage', 10)),
+        timeout=float(raw.get('timeout', 60)),
     )
 
 
