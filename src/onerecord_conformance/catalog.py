@@ -25,6 +25,7 @@ class Requirement:
     note: str = ''
     duplicate_of: str = ''
     item: dict = field(default_factory=dict)
+    unverifiable: str = ''
 
     @property
     def area(self) -> str:
@@ -59,16 +60,18 @@ class Catalog:
 
 def load_catalog(version: str = DEFAULT_VERSION) -> Catalog:
     folder = resources.files('onerecord_conformance') / 'requirements' / version
+    reasons = folder / '_unverifiable.yaml'
+    unverifiable = yaml.safe_load(reasons.read_text(encoding='utf-8')) if reasons.is_file() else {}
     requirements = []
     for entry in sorted(folder.iterdir(), key=attrgetter('name')):
         if not entry.name.endswith('.yaml') or entry.name.startswith('_'):
             continue
         for raw in yaml.safe_load(entry.read_text(encoding='utf-8')) or []:
-            requirements.append(_requirement(raw))
+            requirements.append(_requirement(raw, unverifiable.get(raw['id'], '')))
     return Catalog(version, requirements)
 
 
-def _requirement(raw: dict) -> Requirement:
+def _requirement(raw: dict, unverifiable: str) -> Requirement:
     return Requirement(
         id=raw['id'],
         level=raw['level'],
@@ -77,6 +80,7 @@ def _requirement(raw: dict) -> Requirement:
         quote=raw['quote'],
         url=raw['source']['url'],
         section=raw['source']['section'],
+        unverifiable=unverifiable,
         status=raw.get('status', 'normal'),
         note=raw.get('note', ''),
         duplicate_of=raw.get('duplicate_of', ''),

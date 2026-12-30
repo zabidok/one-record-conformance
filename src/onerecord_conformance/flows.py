@@ -131,7 +131,7 @@ def apply_change(node: NodeClient, lo_uri: str, body: dict) -> str:
     return location
 
 
-def grant(holder: NodeClient, lo_uri: str, organization: str, permissions: list[str]) -> None:
+def grant(holder: NodeClient, lo_uri: str, organization: str, permissions: list[str]) -> str:
     """Delegate access to a logistics object as its holder, accepting the delegation request if it stays pending."""
     body = {
         '@context': {'api': str(API)},
@@ -157,6 +157,7 @@ def grant(holder: NodeClient, lo_uri: str, organization: str, permissions: list[
         status = wait_for_status(holder, location, lambda s: s != PENDING)
     if status != ACCEPTED:
         pytest.fail(f'the access delegation request {location} ended as {status}, not accepted', pytrace=False)
+    return location
 
 
 def wait_for_status(node: NodeClient, action_request: str, done, attempts: int = 10) -> str | None:

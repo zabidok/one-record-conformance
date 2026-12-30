@@ -101,6 +101,9 @@ class NodeClient:
     def json_ld(self) -> str:
         return f'{JSON_LD}; version={self.config.api_version}'
 
+    def authorization(self) -> str:
+        return self._tokens.authorization() or ''
+
     def request(
         self,
         method: str,

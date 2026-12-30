@@ -107,15 +107,13 @@ or have no test yet.
 
 ## Status
 
-Stages 2–4 of 6: **test harness and tests**. The catalog is a draft. The
-requirements without a test wait for parts of the harness that do not exist yet
-(hooks, the notification receiver, TLS checks) or have no test written yet; the
-report lists them as *not tested*.
+Stages 2–4 of 6: **test harness and tests**. The catalog is a draft. Every
+testable requirement has a test or a stated reason why none can decide it.
 
 | Stage | What | State |
 |---|---|---|
 | 1 | Requirement catalog for API 2.3.0, coverage of the IATA and NE:ONE suites | draft |
-| 2 | Test harness: HTTP client, node configuration, requirement markers, coverage report, SHACL layer, notification receiver | in progress: the first four work, SHACL covers the IATA waybill shapes, the receiver and hooks are next |
+| 2 | Test harness: HTTP client, node configuration, requirement markers, coverage report, SHACL layer, notification receiver | done, SHACL covers the IATA waybill shapes |
 | 3 | Tests for requirements no existing suite checks | done for black-box requirements |
 | 4 | Remaining coverage of the `core` profile | in progress |
 | 5 | Runs against several ONE Record nodes, public report of deviations, issues against the specification | planned |
@@ -136,7 +134,7 @@ pip install git+https://github.com/zabidok/one-record-conformance
 one-record-conformance --version
 ```
 
-A specific release: `pip install git+https://github.com/zabidok/one-record-conformance@v0.2.0`.
+A specific release: `pip install git+https://github.com/zabidok/one-record-conformance@v0.3.0`.
 From a clone, for working on the suite: `pip install -e .`.
 
 ## Configuring the node under test
@@ -161,6 +159,9 @@ to start if it is not set, so secrets stay out of the file.
 | `organization` | no, the node's `api:hasDataHolder` | the Organization URI the `auth` token was issued for; the subscription tests subscribe for it. Set it when the token belongs to a partner of the node rather than to its data holder: a node lets a client subscribe only for its own organization |
 | `other_auth` | no | credentials of a second organization that has **not** been granted access to what the suite publishes; the tests of the `403` requirements use it and are skipped without it |
 | `other_organization` | no | the Organization URI that `other_auth` acts for; the holder delegates read and change access to it for each test that needs a change request still pending (a holder's own requests may be accepted at once); those tests are skipped without it |
+| `third_auth`, `third_organization` | no | a third organization without access, for the test of a delegation passed on; skipped without them |
+| `receiver` | no | the suite serves the notification endpoint of `other_organization` and checks what the node sends to it (below); those tests are skipped without it |
+| `tokens` | no | JSON Web Tokens of an issuer the node trusts, `valid` and broken ones (below); the token tests are skipped without them |
 | `api_version` | no, `2.3.0` | the version to request in `Accept` and to expect in `Content-Type` |
 | `timeout` | no, `30` | seconds per HTTP request |
 | `verify_tls` | no, `true` | verify the node's TLS certificate |
@@ -182,6 +183,40 @@ auth:
   client_secret: ${ONE_RECORD_CLIENT_SECRET}
   scope: ""                         # optional
 ```
+
+### Receiving notifications
+
+```yaml
+receiver:
+  listen: 0.0.0.0:8999   # where the suite listens
+  outage: 10             # seconds it answers 503 in the retry test
+  timeout: 60            # seconds it waits for a notification
+other_organization: https://suite.example.com/logistics-objects/partner
+```
+
+A node delivers to the subscriber's Organization URI with everything from `/logistics-objects/` replaced by
+`/notifications`, so the URI of `other_organization` must lead to `receiver.listen`, directly or through a proxy.
+The node also has to be able to authenticate itself there; the receiver accepts any credentials and answers
+`POST …/token` with an access token, for a node configured to fetch one.
+
+### Tokens
+
+```yaml
+tokens:
+  valid: ${TOKEN_VALID}
+  expired: ${TOKEN_EXPIRED}
+  without_expiry: ${TOKEN_WITHOUT_EXPIRY}
+  without_issuer: ${TOKEN_WITHOUT_ISSUER}
+  without_agent: ${TOKEN_WITHOUT_AGENT}   # no logistics_agent_uri claim
+```
+
+The suite signs nothing: mint them with an issuer the node trusts. `valid` is the control, and each broken one
+must differ from it only in what its name says.
+
+### Transport security
+
+With an `https` `base_url` the suite also checks TLS. Behind a reverse proxy this tests the proxy, which is what
+a client of the node meets.
 
 The `auth` credentials must be those of the **data holder**, allowed to publish
 logistics objects and to decide action requests. The suite needs no data on the
@@ -225,7 +260,7 @@ the job has already started:
 - uses: actions/setup-python@v5
   with:
     python-version: "3.12"
-- run: pip install git+https://github.com/zabidok/one-record-conformance@v0.2.0
+- run: pip install git+https://github.com/zabidok/one-record-conformance@v0.3.0
 - run: one-record-conformance run node.yaml --profile core
   env:
     ONE_RECORD_TOKEN: ${{ secrets.ONE_RECORD_TOKEN }}
@@ -256,8 +291,12 @@ A requirement's status:
 |---|---|
 | passed | every test of the requirement passed |
 | failed | at least one of its tests failed: the node does not do what the quote requires |
-| skipped | its tests did not run, with the reason, for example: the requirement is `disputed`, or the configuration lacks `other_auth` or `other_organization` |
-| not tested | the suite has no test for it yet, or the test needs a part of the harness that does not exist yet |
+| skipped | its tests did not run, with the reason, for example: the requirement is `disputed`, cannot be checked from outside, or the configuration lacks what the test needs |
+| not tested | the suite has no test for it yet |
+
+A requirement no black-box run can decide (a permission nothing can violate, a status no request can provoke, an
+obligation of the other side) is reported as skipped with that reason; the list is
+`requirements/2.3.0/_unverifiable.yaml`.
 
 To dispute a failure, start from the quote and the link in the report: if the
 specification can be read another way, open an issue here with the requirement
@@ -394,6 +433,7 @@ src/onerecord_conformance/
   shacl.py, roundtrip.py  SHACL validation; publishing a sample and reading it back
   cli.py, plugin.py     the command and the pytest plugin that ties tests to requirements
   client.py, auth.py    the HTTP client and token handling
+  receiver.py           the notification endpoint the suite serves to the node
   report.py             report.html and report.json
 examples/               node configuration example
 docs/logo.svg           the logo
@@ -468,7 +508,6 @@ numbers.
 ## Next in the harness
 
 - SHACL validation of response bodies against the ONE Record ontologies (pyshacl);
-- a built-in HTTP receiver for notifications;
 - hooks: commands the suite runs for steps the API does not expose, such as the
   data holder accepting an action request in its own backend;
 - optional features switched on from the node's `ServerInformation`.

@@ -28,7 +28,7 @@ def run_suite(tmp_path, node: FakeNode, *extra: str, auth: str = BEARER, scope: 
 
 
 def statuses(report: dict) -> dict[str, str]:
-    return {entry['id']: entry['status'] for entry in report['requirements']}
+    return {entry['id']: entry['status'] for entry in report['requirements'] if not entry['reason']}
 
 
 def test_a_conformant_node_passes_every_test(tmp_path):
@@ -104,3 +104,11 @@ def test_without_an_organization_subscriptions_are_made_for_the_data_holder(tmp_
         code, report, output = run_suite(tmp_path, node, scope=SUBSCRIPTION_SCOPE)
     assert code == 1, output
     assert statuses(report)['SUB-CREATE-004'] == 'failed', output
+
+
+def test_an_unverifiable_requirement_is_skipped_with_its_reason(tmp_path):
+    with FakeNode() as node:
+        _, report, _ = run_suite(tmp_path, node)
+    entry = next(e for e in report['requirements'] if e['id'] == 'SI-006')
+    assert entry['status'] == 'skipped' and entry['reason']
+    assert entry['reason'] in (tmp_path / 'report' / 'report.html').read_text()

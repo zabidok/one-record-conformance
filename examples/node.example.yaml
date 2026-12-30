@@ -34,6 +34,26 @@ other_auth:
 # it for the tests that need a change request still pending.
 other_organization: https://partner.example.com/logistics-objects/0f3c2b1a-9e8d-4c7b-a6f5-e4d3c2b1a0f9
 
+# Optional: a third organization without access, for the test of a delegation passed on.
+# third_auth:
+#   type: bearer
+#   token: ${ONE_RECORD_THIRD_TOKEN}
+# third_organization: https://handler.example.com/logistics-objects/2d9a7c1e-5b4f-4a8d-9e6c-3f2b1a0c9d8e
+
+# Optional: serve the notification endpoint of other_organization, whose URI must lead here.
+# receiver:
+#   listen: 0.0.0.0:8999
+#   outage: 10
+#   timeout: 60
+
+# Optional: JSON Web Tokens of an issuer the node trusts, a valid one and broken ones.
+# tokens:
+#   valid: ${TOKEN_VALID}
+#   expired: ${TOKEN_EXPIRED}
+#   without_expiry: ${TOKEN_WITHOUT_EXPIRY}
+#   without_issuer: ${TOKEN_WITHOUT_ISSUER}
+#   without_agent: ${TOKEN_WITHOUT_AGENT}
+
 # Seconds per HTTP request (default 30).
 timeout: 30
 
