@@ -45,6 +45,13 @@ def test_access_is_controlled_per_logistics_object(node, other_node, node_config
 def test_permission_is_supported(node, other_node, node_config, logistics_object, permission):
     organization = need_other_organization(node_config)
     event_uri = post_event(node, logistics_object) if permission == 'GET_LOGISTICS_EVENT' else None
+    # Whether a change request needs any permission is disputed (LO-PATCH-022), so it has no such control.
+    if permission == 'GET_LOGISTICS_OBJECT':
+        expect_status(other_node.get(logistics_object), 403)
+    elif permission == 'POST_LOGISTICS_EVENT':
+        expect_status(other_node.post(f'{logistics_object}/logistics-events', json_body=event(logistics_object)), 403)
+    elif permission == 'GET_LOGISTICS_EVENT':
+        expect_status(other_node.get(event_uri), 403)
     grant(node, logistics_object, organization, [permission])
     if permission == 'GET_LOGISTICS_OBJECT':
         expect_status(other_node.get(logistics_object), 200)
@@ -59,13 +66,16 @@ def test_permission_is_supported(node, other_node, node_config, logistics_object
 
 
 @requirement('SEC-ACL-007')
-def test_single_and_public_authorization(node, other_node, node_config, server_information, logistics_object):
+def test_single_and_public_authorization(request, node, other_node, node_config, server_information, logistics_object):
     organization = need_other_organization(node_config)
     expect_status(other_node.get(logistics_object), 403)
     grant(node, logistics_object, organization, ['GET_LOGISTICS_OBJECT'])
     expect_status(other_node.get(logistics_object), 200)
+    # Public: an organization nobody granted anything reads a resource.
+    third_node = request.getfixturevalue('third_node')
+    expect_status(third_node.get(logistics_object), 403)
     holders = server_information_values(server_information, API.hasDataHolder)
-    if not holders or other_node.get(holders[0]).status != 200:
+    if not holders or third_node.get(holders[0]).status != 200:
         pytest.skip('single authorization works; public authorization cannot be shown, the API has no way to set it '
                     'and the data holder object of this node is not readable by every authenticated client')
 

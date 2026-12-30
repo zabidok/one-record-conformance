@@ -5,6 +5,7 @@ import ssl
 import time
 import uuid
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from urllib.parse import urlsplit
 
 import pytest
@@ -27,7 +28,8 @@ from test_logistics_events import event, listed, post_event
 from test_logistics_objects import goods_descriptions
 from test_serialization import piece_with_gross_weight
 
-LANGUAGE_TAG = re.compile(r'^[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|\d{3}))?$')
+LANGUAGE_TAG = re.compile(r'^([a-zA-Z]{2,8}(-[a-zA-Z0-9]{1,8})*|x(-[a-zA-Z0-9]{1,8})+)$')
+DURATION = re.compile(r'^-?P(?=.)(\d+Y)?(\d+M)?(\d+W)?(\d+D)?(T(?=\d)(\d+H)?(\d+M)?(\d+(\.\d+)?S)?)?$')
 CARGO_VERSION = re.compile(r'^https://onerecord\.iata\.org/ns/cargo/(\d+)\.(\d+)')
 # The latest released cargo ontology at the commit the requirement catalog quotes.
 LATEST_CARGO = (3, 2)
@@ -37,6 +39,12 @@ INTERNAL_ID = re.compile(r'^internal:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 
 def unknown_object(node) -> str:
     return node.config.url(f'/logistics-objects/{uuid.uuid4()}')
+
+
+def node_time(node, lo_uri: str) -> str:
+    """Now by the clock of the node, which may differ from the clock of this machine."""
+    header = node.get(lo_uri).headers.get('Date')
+    return utc_stamp(parsedate_to_datetime(header) if header else datetime.now(timezone.utc))
 
 
 def sample_responses(node, lo_uri: str) -> list:
@@ -65,7 +73,7 @@ def test_every_version_can_be_retrieved(node, logistics_object):
         apply_change(node, logistics_object, change(logistics_object, latest_revision(node, logistics_object), operations))
         previous = text
         time.sleep(1.1)
-        moments.append(utc_stamp(datetime.now(timezone.utc)))
+        moments.append(node_time(node, logistics_object))
         time.sleep(1.1)
     for text, moment in zip(texts, moments):
         found = goods_descriptions(node, logistics_object, at=moment)
@@ -105,7 +113,9 @@ def raw_exchange(node, method: str, url: str, headers: dict) -> tuple[bytes, byt
 
 @requirement('LO-HEAD-017')
 def test_head_returns_no_body(node, logistics_object):
-    headers = {'Accept': node.json_ld, 'Authorization': node.authorization()}
+    headers = {'Accept': node.json_ld}
+    if node.authorization():
+        headers['Authorization'] = node.authorization()
     head, rest = raw_exchange(node, 'HEAD', logistics_object, headers)
     assert head.split(b' ', 2)[1] == b'200', f'HEAD {logistics_object} answered {head.splitlines()[0]!r}'
     assert rest == b'', f'HEAD {logistics_object} sent a body of {len(rest)} bytes'
@@ -136,7 +146,8 @@ def test_a_document_in_another_language_names_it(node, server_information):
             continue
         checked += 1
         context = response.json().get('@context', {})
-        assert isinstance(context, dict) and context.get('@language') == returned, (
+        entries = context if isinstance(context, list) else [context]
+        assert returned in [entry.get('@language') for entry in entries if isinstance(entry, dict)], (
             f'{response!r}: Content-Language is {returned} and @context is {context}, without that @language'
         )
     if not checked:
@@ -150,30 +161,52 @@ def test_embedded_object_ids_have_the_recommended_form(node):
     assert ids and all(INTERNAL_ID.match(i) for i in ids), f'the embedded object ids are {ids}, expected internal:<uuid>'
 
 
-def compressible_paths(node, lo_uri: str) -> list:
-    post_event(node, lo_uri)
-    return ['/', f'{lo_uri}/audit-trail', f'{lo_uri}/logistics-events']
+def large_object(node) -> str:
+    """A logistics object well above any size a server may leave uncompressed."""
+    piece = fixture('Piece.json')
+    piece['cargo:goodsDescription'] = 'conformance compression ' * 500
+    return publish(node, piece)
 
 
-def encodings_used(node, lo_uri: str) -> set:
-    used = set()
-    for path in compressible_paths(node, lo_uri):
-        response = node.get(path, headers={'Accept-Encoding': 'gzip'})
-        used.add(response.headers.get('Content-Encoding', 'identity'))
-    return used - {'identity'}
+def encodings_used(node) -> set:
+    response = node.get(large_object(node), headers={'Accept-Encoding': 'gzip, deflate'})
+    expect_status(response, 200)
+    return {response.headers.get('Content-Encoding', 'identity')} - {'identity'}
 
 
 @requirement('IG-SER-019')
-def test_responses_are_compressed_when_the_client_accepts_it(node, logistics_object):
-    assert encodings_used(node, logistics_object), 'no response was compressed for a request with Accept-Encoding: gzip'
+def test_responses_are_compressed_when_the_client_accepts_it(node):
+    assert encodings_used(node), 'a response of over 10 kB was not compressed for a request with Accept-Encoding: gzip'
 
 
 @requirement('IG-SER-020')
-def test_content_compressions_are_listed(node, server_information, logistics_object):
+def test_content_compressions_are_listed(node, server_information):
     listed_encodings = server_information_values(server_information, API.hasSupportedEncoding)
-    used = encodings_used(node, logistics_object)
-    assert listed_encodings, f'api:hasSupportedEncoding is missing; the node compresses with {sorted(used) or "nothing seen"}'
+    used = encodings_used(node)
+    if not used and not listed_encodings:
+        pytest.skip('the node compresses nothing for gzip or deflate and lists nothing, so there is no list to compare')
     assert used <= set(listed_encodings), f'the node compresses with {sorted(used)}, api:hasSupportedEncoding is {listed_encodings}'
+
+
+@requirement('IG-SER-023')
+def test_durations_are_served_in_iso_8601(node):
+    predicate = CARGO.totalTransitTime
+    body = {
+        '@context': {'cargo': str(CARGO)},
+        '@type': 'cargo:BookingOption',
+        'cargo:bookingTimes': {
+            '@type': 'cargo:BookingTimes',
+            'cargo:totalTransitTime': {'@type': 'http://www.w3.org/2001/XMLSchema#duration', '@value': 'P1DT12H'},
+        },
+    }
+    response = node.post('/logistics-objects', json_body=body)
+    if response.status != 201:
+        pytest.skip(f'the node does not take a BookingOption with a duration ({response.status})')
+    uri = response.headers['location']
+    served = graph(node.get(uri, params={'embedded': 'true'}))
+    values = [str(value) for value in served.objects(None, predicate)]
+    assert values, f'{uri}: totalTransitTime was accepted and is not served back'
+    assert all(DURATION.match(value) for value in values), f'{uri}: durations are served as {values}'
 
 
 @requirement('IG-SER-029')
@@ -250,7 +283,9 @@ def test_an_error_about_a_resource_names_it(node):
 
 @requirement('IG-I18N-001')
 def test_a_requested_supported_language_is_returned(node, server_information):
-    for language in server_information_values(server_information, API.hasSupportedLanguage):
+    languages = server_information_values(server_information, API.hasSupportedLanguage)
+    assert languages, 'api:hasSupportedLanguage is missing'
+    for language in languages:
         response = node.get(unknown_object(node), headers={'Accept-Language': language})
         assert expect_header(response, 'Content-Language') == language, (
             f'{response!r}: asked for {language}, Content-Language is {response.headers.get("Content-Language")}'
@@ -282,10 +317,12 @@ def test_a_subscription_cannot_be_changed(node, server_information, logistics_ob
     location = expect_header(created, 'Location')
     before = node.get(location)
     expect_status(before, 200)
+    def topics() -> set:
+        return {str(v) for v in graph(node.get(location)).objects(None, API.hasTopic)}
+
+    original = topics()
     changed = subscription(subscriber, str(CARGO.Shipment), topic_type='LOGISTICS_OBJECT_TYPE')
     for method in ('PUT', 'PATCH'):
         response = node.request(method, location, json_body=changed)
         assert response.status >= 400, f'{response!r}: the node took a changed subscription'
-    after = graph(node.get(location))
-    topics = [str(v) for v in after.objects(None, API.hasTopic)]
-    assert topics == [logistics_object], f'the topic of the subscription is now {topics}'
+    assert topics() == original, f'the topics of the subscription were {original} and are now {topics()}'

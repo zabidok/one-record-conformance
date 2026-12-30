@@ -116,7 +116,10 @@ def test_the_object_is_not_sent_to_a_subscriber_without_access(node, node_config
         pytest.skip(f'the access could not be withdrawn to set up the test: DELETE answered {revoked.status}')
     secret = 'conformance: not for this subscriber'
     apply_change(node, logistics_object, set_goods_description(logistics_object, latest_revision(node, logistics_object), secret))
-    delivery = receiver.wait_for(lambda d: d.is_about(logistics_object), node_config.receiver.timeout / 3)
+    delivery = receiver.wait_for(
+        lambda d: d.is_about(logistics_object) and UPDATED in d.event_types, node_config.receiver.timeout / 3,
+    )
     if not delivery:
-        pytest.skip('the node sent the subscriber without access no notification, so there is no body to inspect')
+        pytest.skip('the node sent the subscriber without access no notification of the change, '
+                    'so there is no body to inspect')
     assert secret.encode() not in delivery.body, 'the notification carries the object the subscriber may not read'

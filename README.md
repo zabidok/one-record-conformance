@@ -190,7 +190,7 @@ auth:
 receiver:
   listen: 0.0.0.0:8999   # where the suite listens
   outage: 10             # seconds it answers 503 in the retry test
-  timeout: 60            # seconds it waits for a notification
+  timeout: 60            # seconds it waits for a notification; raise it for a node whose retries back off longer
 other_organization: https://suite.example.com/logistics-objects/partner
 ```
 

@@ -10,7 +10,18 @@ import pytest
 from rdflib import XSD
 
 from onerecord_conformance import requirement
-from onerecord_conformance.flows import change, latest_revision, operation
+from onerecord_conformance.checks import expect_status
+from onerecord_conformance.flows import (
+    ACCEPTED,
+    PENDING,
+    REJECTED,
+    change,
+    decide,
+    latest_revision,
+    operation,
+    set_goods_description,
+    wait_for_status,
+)
 from onerecord_conformance.jsonld import API, CARGO, server_information_values
 from test_subscriptions import subscription
 from test_verifications import verification
@@ -71,4 +82,18 @@ def test_change_that_breaks_a_rule_is_unprocessable(node, logistics_object):
     expect_an_unprocessable_answer({
         'a property the ontology does not have': lambda: node.patch(logistics_object, json_body=unknown),
         'the deletion of a value that is not there': lambda: node.patch(logistics_object, json_body=absent),
+    })
+
+
+@requirement('AR-PATCH-013')
+def test_deciding_a_decided_request_is_unprocessable(node, requester, logistics_object):
+    body = set_goods_description(logistics_object, latest_revision(node, logistics_object), 'conformance: rejected')
+    response = requester.patch(logistics_object, json_body=body)
+    request = response.headers.get('location')
+    if response.status != 201 or not request:
+        pytest.fail(f'could not request a change to set up the test: PATCH answered {response.status}', pytrace=False)
+    expect_status(decide(node, request, REJECTED), 204)
+    assert wait_for_status(node, request, lambda s: s != PENDING) == REJECTED, f'{request} was not rejected'
+    expect_an_unprocessable_answer({
+        'accepting a rejected request': lambda: decide(node, request, ACCEPTED),
     })

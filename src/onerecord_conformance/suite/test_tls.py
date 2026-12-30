@@ -31,24 +31,37 @@ def handshake(address: tuple[str, int], minimum: ssl.TLSVersion, maximum: ssl.TL
         return secured.version()
 
 
+def plain_http_answer(host: str, port: int, timeout: float) -> bytes:
+    try:
+        with socket.create_connection((host, port), timeout=timeout) as connection:
+            connection.sendall(f'GET / HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n'.encode())
+            return connection.recv(64)
+    except (ConnectionError, TimeoutError):
+        return b''
+
+
 @requirement('SEC-TLS-001')
 def test_nothing_is_served_without_tls(address, node_config):
-    with socket.create_connection(address, timeout=node_config.timeout) as connection:
-        connection.sendall(f'GET / HTTP/1.1\r\nHost: {address[0]}\r\nConnection: close\r\n\r\n'.encode())
-        try:
-            answer = connection.recv(64)
-        except ConnectionError:
-            answer = b''
-    status = answer.split(b' ', 2)[1] if answer.startswith(b'HTTP/') else b''
-    assert not status.startswith(b'2'), f'plain HTTP on port {address[1]} was answered {answer!r}'
+    host, port = address
+    for plain_port in sorted({port, 80}):
+        answer = plain_http_answer(host, plain_port, node_config.timeout)
+        status = answer.split(b' ', 2)[1] if answer.startswith(b'HTTP/') else b''
+        assert not status.startswith(b'2'), f'plain HTTP on port {plain_port} was answered {answer!r}'
 
 
-@requirement('SEC-TLS-002', 'NOTIF-007')
+@requirement('SEC-TLS-002')
+def test_tls_1_2_or_newer_is_supported(address, node_config):
+    version = handshake(address, ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3, node_config.timeout)
+    assert version in ('TLSv1.2', 'TLSv1.3'), f'the handshake ended with {version}'
+
+
+@requirement('NOTIF-007')
 def test_tls_1_2_is_supported(address, node_config):
     assert handshake(address, ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_2, node_config.timeout) == 'TLSv1.2'
 
 
 @requirement('SEC-TLS-003')
 def test_tls_below_1_2_is_refused(address, node_config):
+    handshake(address, ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_3, node_config.timeout)
     with pytest.raises((ssl.SSLError, ConnectionError)):
         handshake(address, ssl.TLSVersion.TLSv1, ssl.TLSVersion.TLSv1_1, node_config.timeout)

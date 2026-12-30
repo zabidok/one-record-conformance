@@ -68,6 +68,9 @@ def load_catalog(version: str = DEFAULT_VERSION) -> Catalog:
             continue
         for raw in yaml.safe_load(entry.read_text(encoding='utf-8')) or []:
             requirements.append(_requirement(raw, unverifiable.get(raw['id'], '')))
+    unknown = set(unverifiable) - {r.id for r in requirements}
+    if unknown:
+        raise ValueError(f'_unverifiable.yaml names unknown requirement(s): {", ".join(sorted(unknown))}')
     return Catalog(version, requirements)
 
 

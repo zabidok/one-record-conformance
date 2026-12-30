@@ -10,6 +10,7 @@ from onerecord_conformance.flows import (
     REJECTED,
     change,
     decide,
+    grant,
     graph,
     latest_revision,
     operation,
@@ -29,31 +30,42 @@ def created(response) -> str:
     return location
 
 
-def history_after_two_transitions(node, logistics_object) -> tuple[list, list]:
-    """A delegation request is accepted and then revoked; the history before and after the revocation."""
-    request = created(node.post('/access-delegations', json_body=delegation(logistics_object)))
+@pytest.fixture
+def revoked_delegation(node, other_node, node_config, logistics_object):
+    """A delegation request of the second organization, accepted and then revoked by the holder.
+
+    Returns the request, its history before the revocation and after it.
+    """
+    if node_config.other_organization is None:
+        pytest.skip('needs other_organization in the node configuration: the organization other_auth acts for')
+    grant(node, logistics_object, node_config.other_organization, ['GET_LOGISTICS_OBJECT'])
+    request = created(other_node.post('/access-delegations', json_body=delegation(logistics_object)))
     if wait_for_status(node, request, lambda s: s != PENDING, attempts=3) == PENDING:
         decide(node, request, ACCEPTED)
-        wait_for_status(node, request, lambda s: s != PENDING)
+    if wait_for_status(node, request, lambda s: s != PENDING) != ACCEPTED:
+        pytest.skip(f'{request} was not accepted, so its status changes only once')
     before = status_details(node, request)[3]
-    if not before:
-        pytest.skip('the node exposes no hasRequestStatusHistory, which it may')
     expect_status(node.delete(request), 204)
-    return before, status_details(node, request)[3]
+    after = status_details(node, request)[3]
+    if not after:
+        pytest.skip('the node exposes no hasRequestStatusHistory, which it may')
+    return request, before, after
 
 
 @requirement('AR-004')
-def test_status_history_entries_are_complete(node, logistics_object):
-    _, after = history_after_two_transitions(node, logistics_object)
+def test_status_history_entries_name_a_status_and_its_time(revoked_delegation):
+    request, _, after = revoked_delegation
     for statuses, since in after:
-        assert len(statuses) == 1 and len(since) == 1, f'a RequestStatusEntry has status {statuses} and since {since}'
+        assert len(statuses) == 1 and len(since) == 1, f'{request}: a RequestStatusEntry has status {statuses} and since {since}'
 
 
 @requirement('AR-007')
-def test_status_history_entries_do_not_change(node, logistics_object):
-    before, after = history_after_two_transitions(node, logistics_object)
+def test_status_history_entries_do_not_change(revoked_delegation):
+    request, before, after = revoked_delegation
+    if not before:
+        pytest.skip(f'{request} had no history before its revocation, so no earlier entry can be compared')
     missing = [entry for entry in before if entry not in after]
-    assert not missing, f'history entries changed or disappeared after a later transition: {missing}; now {after}'
+    assert not missing, f'{request}: history entries changed or disappeared after a later transition: {missing}; now {after}'
 
 
 @requirement('AR-008', 'AR-026')
@@ -83,14 +95,4 @@ def test_an_accepted_request_that_cannot_be_applied_fails(node, requester, logis
         assert len(since) == 1, f'{response!r}: hasRequestStatusSince is {since}'
         assert not requested or since[0] >= requested[0], f'{response!r}: REQUEST_FAILED since {since[0]}, requested at {requested[0]}'
         return
-    pytest.skip('the node refuses every change that cannot be applied before it is accepted, so no accepted request '
-                'fails while it is processed')
-
-
-@requirement('AR-PATCH-013')
-def test_accepting_a_rejected_request_is_unprocessable(node, requester, logistics_object):
-    body = set_goods_description(logistics_object, latest_revision(node, logistics_object), 'conformance: rejected')
-    request = created(requester.patch(logistics_object, json_body=body))
-    expect_status(decide(node, request, REJECTED), 204)
-    assert wait_for_status(node, request, lambda s: s != PENDING) == REJECTED, f'{request} was not rejected'
-    expect_status(decide(node, request, ACCEPTED), 422)
+    pytest.skip('no change that cannot be applied got far enough to fail while the node processed it')

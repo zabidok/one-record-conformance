@@ -1,9 +1,11 @@
 """An HTTP server the suite runs so that the node under test has a subscriber to deliver to."""
 from __future__ import annotations
 
+import gzip
 import json
 import threading
 import time
+import zlib
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -84,13 +86,29 @@ def _handler(receiver: NotificationReceiver):
             pass
 
         def do_POST(self):
-            body = self.rfile.read(int(self.headers.get('Content-Length') or 0))
+            body = self._body()
             if self.path.rstrip('/').endswith('/token'):
                 return self._json(200, {'access_token': 'conformance-receiver', 'token_type': 'Bearer', 'expires_in': 3600})
             if not self.path.rstrip('/').endswith('/notifications'):
                 return self._empty(404)
             accepted = receiver.record(self.path, {k.lower(): v for k, v in self.headers.items()}, body)
             self._empty(204 if accepted else 503)
+
+        def _body(self) -> bytes:
+            if 'chunked' in (self.headers.get('Transfer-Encoding') or '').lower():
+                chunks = []
+                while size := int(self.rfile.readline().split(b';')[0].strip() or b'0', 16):
+                    chunks.append(self.rfile.read(size))
+                    self.rfile.readline()
+                while self.rfile.readline().strip():
+                    pass
+                body = b''.join(chunks)
+            else:
+                body = self.rfile.read(int(self.headers.get('Content-Length') or 0))
+            encoding = (self.headers.get('Content-Encoding') or '').lower()
+            if encoding == 'gzip':
+                return gzip.decompress(body)
+            return zlib.decompress(body) if encoding == 'deflate' else body
 
         def _empty(self, status: int):
             self.send_response(status)
